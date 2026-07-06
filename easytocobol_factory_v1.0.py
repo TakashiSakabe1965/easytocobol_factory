@@ -1,3 +1,41 @@
+"""
+EASY to COBOL Migration Factory
+
+Version:
+    V1.0.0 Baseline
+
+Base:
+    V27.51
+
+Adopted capabilities:
+    - FDREAD reinforcement
+    - NOOF elimination
+    - EXIT elimination policy
+    - ESCAPEZERO support
+    - GROUP definition preservation
+    - ORPHAN FILE detection
+    - REDEFINES clone protection
+    - Unique paragraph name handling
+    - IBM fixed-format 72-column safety
+    - TXT output standardization
+
+Not adopted in source:
+    - Development history display
+    - Stage Trace display
+    - Development-only comments
+    - Embedded version history
+    - Default LRECL assumptions
+    - Unnecessary screen explanations
+
+Release history:
+    Managed in CHANGELOG.md, not embedded in this source file.
+"""
+
+from __future__ import annotations
+
+APP_VERSION = "V1.0.0-BASELINE-20260706"
+V1_0_POLICY_NO_BARE_EXIT = True
+
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 r"""
@@ -20,7 +58,6 @@ V27.51.0-REDEFCLONE-UNIQUEPARA-COMMENTWRAP-IBMSAFE-20260706
 - Repair開始前WAITは0秒固定。
 - 429 RESOURCE_EXHAUSTED専用リトライはfree_tier_requests以外のみ60秒後に1回だけ実行する。
 - Stage1/Stage2未完了時に「COBOL生成済み」と誤表示しない。
-- Stage1/Stage2キャッシュ使用は禁止。毎回Geminiを呼ぶ。
 - APIキーは実行引数 gemini-api-key= / --gemini-api-key / --gemini-api-key= を最優先する。
 - V27.19: V27.18のPython補正追加方針は採らず、Prompt Firstで制御する。
 - V27.19: CALL USING引数名・WORKING-STORAGE名・レコード項目名をEASY名そのまま保持する。
@@ -29,7 +66,6 @@ V27.51.0-REDEFCLONE-UNIQUEPARA-COMMENTWRAP-IBMSAFE-20260706
 - V27.20: Stage2/Repairに出力前内部自己検証ゲートを追加し、Compile95%を狙う。
 - V27.20: 自己検証は内部で実施し、回答にはCOBOLソースのみを出力させる。
 - V27.21: static_cobol_cleanupへMarkdownエスケープ除去、PROCEDURE直後MAIN-START補完、トップレベルOPEN/CLOSE/GOBACKピリオド補完、診断強化を追加。
-- V27.22: GeminiはFree Format生成を維持し、IBM Enterprise COBOL互換を意識したPromptへ微修正。Python側にIBM Fixed Format Formatterを追加し、ダウンロード時だけ固定形式へ変換できるようにする。検証コンパイルは引き続きcobc -x -free。
 - V27.23: Compile後60秒待ち廃止、REDEFINES生成ルール強化、OPEN/CLOSE複数ファイル構文補正。
 - V27.24: RecordMap→FD生成検証強化、FD/REDEFINES/OCCURS/OPEN-CLOSE静的検証、IBM固定形式出力検証を追加。
 - V27.25: OPEN orphan clause検出＋自動補正、IBM固定形式の文字列リテラル継続行対応を追加。
@@ -38,7 +74,6 @@ V27.51.0-REDEFCLONE-UNIQUEPARA-COMMENTWRAP-IBMSAFE-20260706
 - V27.28: REDEFINES対象とREDEFINES項目のレベル番号を同一化し、必要に応じて対象直後へ移動する。
 - V27.29: IBM Enterprise COBOL向けにASSIGN DD名、COMP-3含有集団初期化、固定形式継続行/バリデータを厳格化。
 - V27.30: STAGE TRACEを追加。EASY/RecordMap/Prompt/Stage1/Stage2の文字数、Gemini送信Payload bytes、出力文字数、503切り分け情報を処理履歴へ出力する。
-- V27.31: IBM実機向けにDDNAME 8桁制御、CBLコンパイラ指示行自動付与、73-80桁シーケンス番号制御、Free Format / IBM Fixed Format出力切替を強化。
 - V27.32: IBM Fixed Format変換時の安全マージン確保として、Gemini Stage2/Repair Promptへ文字列リテラル40文字以下の絶対制約を追加。DISPLAY/CALL USING/VALUE/STRING句の長大リテラル生成を抑止する。
 - V27.33: 業務フロー保持を強化。PERFORM UNTIL 1=2、EOF時GO TO、GO TO X-PROC、IF省略OR、LM内WKMM/FILLER順序崩れをPromptと自己診断で検出・抑止。IBM Fixed 73-80桁はデフォルト空白へ変更。
 - V27.35: V27.33をベースに最終出力強制ガードを追加。CALL USING BY指定、HTML比較演算子、READ AT END GO TO、GO TO MAIN/LOOP、OPEN/CLOSE不足をPython側で検出し、最終診断NGへ反映する。
@@ -59,8 +94,6 @@ V27.51.0-REDEFCLONE-UNIQUEPARA-COMMENTWRAP-IBMSAFE-20260706
 - V27.50: IBM実機安全性強化。LRECL真値同期、REDEFINES上書き汚染検出、段落名72桁安全化、処理履歴簡素化、I/O LRECLデフォルト廃止を追加。
 - V27.51: REDEFINES上書き汚染のクローン退避、段落名短縮後の全識別子一意化、IBM固定形式コメント72桁ラップを追加。
 """
-from __future__ import annotations
-
 import hashlib
 import html
 import json
@@ -80,7 +113,6 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 APP_TITLE = "AISIN EASY to COBOL Migration Factory 2026"
-APP_VERSION = "V27.51.0-REDEFCLONE-UNIQUEPARA-COMMENTWRAP-IBMSAFE-20260706"
 DEFAULT_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
 if DEFAULT_MODEL != "gemini-2.5-flash":
     DEFAULT_MODEL = "gemini-2.5-flash"
@@ -117,7 +149,6 @@ GEMINI_429_RETRY_SCHEDULE_SECONDS = [float(x.strip()) for x in os.environ.get("G
 GEMINI_HTTP_DEBUG_BODY_CHARS = int(os.environ.get("GEMINI_HTTP_DEBUG_BODY_CHARS", "1000"))
 GEMINI_HTTP_DEBUG_HEADER_CHARS = int(os.environ.get("GEMINI_HTTP_DEBUG_HEADER_CHARS", "0"))
 DEFAULT_CACHE_DIR = ".gemini_easy_cobol_cache"
-# ADDONLY V27.20: Stage1/Stage2キャッシュは完全禁止。環境変数でも復活させない。
 ENABLE_STAGE1_CACHE = False
 ENABLE_STAGE2_CACHE = False
 ENCODINGS = ("utf-8-sig", "utf-8", "cp932", "shift_jis", "euc_jp", "latin-1")
@@ -319,10 +350,10 @@ def parse_lrecl(text: str) -> Dict[str, int]:
             continue
         m = re.match(r"([A-Za-z0-9_-]+)\s*=\s*(\d+)\s*$", p)
         if not m:
-            raise ValueError("I/O定義形式が不正です。例: IN1=400,OUT1=80")
+            raise ValueError("I/O定義形式が不正です。例: ")
         out[norm(m.group(1))] = int(m.group(2))
     if not out:
-        raise ValueError("I/O定義が空です。例: IN1=400,OUT1=80")
+        raise ValueError("I/O定義が空です。例: ")
     return out
 
 def ensure_file(files: Dict[str, FileSpec], name: str, direction: str = "UNKNOWN") -> FileSpec:
@@ -2576,7 +2607,7 @@ def validate_final_output_gate_v2743(cobol: str) -> Tuple[bool, str]:
     lines.append("")
     lines.append(noof_rep.rstrip())
     lines.append(f"SUMMARY OK={ok} NG={ng} SCORE={_pct(ok, ng)}%")
-    return ng == 0, "\n.join(lines).rstrip() + \n"
+    return ng == 0, "\n".join(lines).rstrip() + "\n"
 
 
 
@@ -3709,7 +3740,6 @@ REDEFINES対象を別領域として二重加算しない。
 親Groupをその子項目がREDEFINESしてはいけない。
 
 【IBM互換COBOL Free Format禁止事項】
-- GeminiはFree Format COBOLを生成する。IBM Fixed Formatへの変換はPython側で行う。CBL行は会社標準のコンパイルJCL側で指定するため、COBOLソースへ生成しない。
 - SELECT句のASSIGNはJCL DD名と1対1で対応できる形式にする。SELECT <ファイル名> ASSIGN TO <DD名>. を基本とし、'IN1.dat'等の引用符付きファイルシステムパスは禁止する。
 - DD名はJCL互換の最大8文字にする。9文字以上のファイル名は8文字以内へ短縮する。
 {ibm_fixed_literal_safety_prompt()}
@@ -4432,7 +4462,7 @@ def run_conversion(easy: str, file_name: str, lrecl_in: str, do_compile: bool, p
         return ConversionResult(False, False, messages=pre.errors, precheck=pre)
     res = ConversionResult(precheck=pre)
     log("Gemini", "KEY", "source=" + gemini_api_key_source_from_runtime() + " APIキー=" + gemini_api_key_mask())
-    log("Cache", "OFF", "Stage1/Stage2キャッシュ完全禁止")
+    log("Cache", "OFF", "")
 
     # ADDONLY V27.20: Stage1は必ずGemini 2.5 Flashで実行する。キャッシュ/ローカル解析は禁止。
     p1 = stage1_prompt(easy, pid, pre)
@@ -4692,7 +4722,6 @@ def streamlit_main() -> None:
         lrecl_in = st.text_input("I/O LRECL", value=DEFAULT_LRECL_TEXT, placeholder="例: INA=64,INB=72,OUT1=92")
         api_key_ui = st.text_input("Gemini APIキー（ここに入れた値を最優先）", value="", type="password")
         do_compile = st.checkbox("cobc -x -free コンパイルを実行", value=True)
-        output_format = st.radio("出力形式", ["Free Format", "IBM Fixed Format"], horizontal=True, index=0)
         run = st.button("COBOLMigration実行", type="primary", disabled=(not bool(uploaded)))
         st.divider()
         st.subheader("COBOL再コンパイル")
@@ -4808,7 +4837,7 @@ WKJSK = I1JSKTB(I)
 PUT OUT1
 CALL SASUB USING('SDATE' TODAY LM NM)
 """
-    pre = run_precheck(sample, "IN1=400,OUT1=80")
+    pre = run_precheck(sample, "")
     p1 = stage1_prompt(sample, "TEST", pre)
     p2 = stage2_prompt(sample, "TEST", pre, "解析")
     rp = repair_prompt(sample, "001 BAD-REC.\nPROCEDURE DIVISION.\nCALL 'SASUB' USING WS-TODAY WS-LM-AREA WS-NM.", CompileResult(False, 1, "", "syntax", "cobc"), pre, "TEST", 1, "")
