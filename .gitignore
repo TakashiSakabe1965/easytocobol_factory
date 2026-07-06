@@ -1,0 +1,16 @@
+﻿venv/
+__pycache__/
+.gemini_easy_cobol_cache/
+.streamlit/
+backup/
+error_history/
+success_history/
+migration_factory_history/
+work/
+migrated/
+
+*.pyc
+*.log
+*.tmp
+*.bak
+*.exe
